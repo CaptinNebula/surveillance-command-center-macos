@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Surveillance Command Center</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+    <h1>📡 SURVEILLANCE COMMAND CENTER</h1>
+    <div class="header-info" id="headerInfo">
+        Loading...
+    </div>
+</div>
+
+<!-- NAV -->
+<div class="nav">
+    <div class="nav-tab active" data-tab="status">System Status</div>
+    <div class="nav-tab" data-tab="lan">LAN Monitor</div>
+    <div class="nav-tab" data-tab="osint">Intelligence</div>
+    <div class="nav-tab" data-tab="camera">Camera Feeds</div>
+    <div class="nav-tab" data-tab="traffic">WiFi Traffic</div>
+    <div class="nav-tab" data-tab="investigations">Investigations</div>
+    <div class="nav-tab" data-tab="mac">MAC Lookup</div>
+    <div class="nav-tab" data-tab="activity">Activity Log</div>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+
+    <!-- ==================== SYSTEM STATUS ==================== -->
+    <div class="tab-content active" id="tab-status">
+        {% if stock_password %}
+        <div class="card text-danger" id="stockPasswordWarning">You are using the stock password. Set your own DASHBOARD_PASS in the .env file, then restart.</div>
+        {% endif %}
+        <div class="status-hud">
+            <div class="card">
+                <div class="card-title">Per-Core Load</div>
+                <canvas id="hudCores" style="width:100%"></canvas>
+            </div>
+            <div class="card">
+                <div class="card-title">Resource Bars</div>
+                <div id="hudBars"><span class="loader"></span> Reading system load...</div>
+                <div id="hudBalanceReadout" class="text-sm mt-2"></div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-title">System Environment</div>
+            <div id="statusContent"><span class="loader"></span> Loading system status...</div>
+        </div>
+        <div class="card">
+            <div class="card-title">Quick Actions</div>
+            <div class="flex-row">
+                <button onclick="loadStatus()">Refresh Status</button>
+                <button onclick="switchTab('lan'); lanScan()">Scan Network</button>
+                <button onclick="switchTab('ipintel')">Investigate IP</button>
+                <button onclick="switchTab('osint')">OSINT Lookup</button>
+                <button onclick="toggleDiscordSettings()" id="discordSettingsBtn" aria-expanded="false" aria-controls="discordPanel">Discord Webhook</button>
+            </div>
+            <div id="discordPanel" class="hidden mt-2">
+                <div id="discordState" class="text-sm text-muted mb-1"></div>
+                <div class="flex-row">
+                    <input type="password" id="discordUrl" aria-label="Discord webhook URL" placeholder="Paste a Discord webhook URL" autocomplete="new-password" onkeydown="if(event.key==='Enter')saveDiscordWebhook()">
+                    <button onclick="saveDiscordWebhook()">Save</button>
+                    <button onclick="testDiscordWebhook()" id="discordTestBtn">Send Test Report</button>
+                    <button class="danger" onclick="removeDiscordWebhook()" id="discordRemoveBtn">Remove</button>
+                </div>
+                <div id="discordResult" class="text-sm mt-1" role="status"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== LAN MONITOR ==================== -->
+    <div class="tab-content" id="tab-lan">
+        <div class="card">
+            <div class="card-title">Live LAN Monitor</div>
+            <div class="flex-row">
+                <button onclick="toggleAutoScan()" id="autoScanBtn" class="active-btn">Start Monitoring</button>
+                <select id="lanMode" onchange="setLanMode(this.value)" style="width:200px">
+                    <option value="active">Active sweep (probes)</option>
+                    <option value="passive">Passive (ARP/NDP only)</option>
+                </select>
+                <input type="number" id="scanInterval" placeholder="Interval (seconds)" min="10" value="30" style="width:140px">
+                <button onclick="updateInterval()">Set Interval</button>
+                <button onclick="lanScan()" id="lanScanBtn">Scan LAN (Port Probe)</button>
+                <button onclick="lanArp()" id="lanArpBtn">ARP Scan</button>
+                <button onclick="lanDiscover()" id="lanDiscoverBtn">Discover (mDNS + UPnP)</button>
+            </div>
+            <div class="status-grid mt-2">
+                <div class="status-item"><div class="status-label">Online</div><div class="status-value" id="lanStatOnline">0</div></div>
+                <div class="status-item"><div class="status-label">Departed</div><div class="status-value" id="lanStatOffline">0</div></div>
+                <div class="status-item"><div class="status-label">Known</div><div class="status-value" id="lanStatKnown">0</div></div>
+                <div class="status-item"><div class="status-label">IPv6 neighbours</div><div class="status-value" id="lanStatV6">0</div></div>
+                <div class="status-item"><div class="status-label">Mode</div><div class="status-value" id="lanStatMode">-</div></div>
+                <div class="status-item"><div class="status-label">mDNS (zeroconf)</div><div class="status-value" id="lanStatZc">-</div></div>
+            </div>
+            <div id="liveStatus" class="mt-1 text-muted text-sm"></div>
+            <div id="liveCount" class="text-sm"></div>
+            <div id="lanStatus" class="mt-1 text-muted text-sm"></div>
+            <div class="flex-row mt-2">
+                <button id="lanAuditBtn" onclick="auditSelectedLan()" disabled>📋 Audit selected devices (0)</button>
+                <button onclick="lanClearSelection()">Clear selection</button>
+                <span id="lanAuditInfo" class="text-sm text-muted">Tick devices in the table to audit them together, or use a row's 📋 Report button for one device.</span>
+            </div>
+            <table id="lanTable" class="hidden mt-2">
+                <thead>
+                    <tr><th><input type="checkbox" id="lanSelectAll" onchange="lanToggleAll(this.checked)" title="Select all shown"></th><th>IP</th><th>MAC</th><th>Vendor</th><th>Name</th><th>Services</th><th>Open Ports</th><th>RTT</th><th>Status</th><th>Actions</th></tr>
+                </thead>
+                <tbody id="lanBody"></tbody>
+            </table>
+        </div>
+        <div class="card hidden" id="lanDeviceCard">
+            <div class="card-title">Device Detail: <span id="lanDeviceIP"></span></div>
+            <div id="lanDeviceDetail"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">Change Events</div>
+            <div class="flex-row">
+                <button onclick="loadLanEvents()">Refresh</button>
+                <span class="text-muted text-sm">Departures, port changes, MAC and name changes. Newest first.</span>
+            </div>
+            <table class="mt-2">
+                <thead><tr><th>Time</th><th>Severity</th><th>Event</th><th>IP</th><th>Detail</th></tr></thead>
+                <tbody id="eventsBody"><tr><td colspan="5" class="text-muted">No events yet</td></tr></tbody>
+            </table>
+        </div>
+        <div class="card">
+            <div class="card-title">Baseline</div>
+            <div class="flex-row">
+                <input type="text" id="baselineName" placeholder="Baseline name (optional)" style="width:240px">
+                <button onclick="lanSaveBaseline()">Baseline this network</button>
+                <button onclick="lanBaselineDiff()">Show changes since baseline</button>
+            </div>
+            <div id="baselineOut" class="mt-2 text-sm"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">Discovery (mDNS, UPnP, IPv6)</div>
+            <div id="discoverOut" class="text-sm text-muted"></div>
+            <table class="mt-2">
+                <thead><tr><th>IP</th><th>Name</th><th>Services / UPnP</th><th>IPv6</th></tr></thead>
+                <tbody id="discoverBody"><tr><td colspan="4" class="text-muted">Run Discover to query Bonjour and UPnP.</td></tr></tbody>
+            </table>
+        </div>
+        <div class="card">
+            <div class="card-title">Known Devices</div>
+            <div class="flex-row">
+                <button onclick="window.location='/api/lan/export?format=csv'">Export CSV</button>
+                <button onclick="window.location='/api/lan/export?format=json'">Export JSON</button>
+            </div>
+            <table id="knownTable" class="mt-2">
+                <thead>
+                    <tr><th>IP Address</th><th>MAC Address</th><th>Vendor</th><th>Hostname</th><th>Status</th><th>Threat Status</th><th>First Seen</th><th>Last Seen</th></tr>
+                </thead>
+                <tbody id="knownBody"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ==================== IP INTELLIGENCE ==================== -->
+    <!-- ==================== OSINT TOOLKIT ==================== -->
+    <div class="tab-content" id="tab-osint">
+        <div class="card">
+            <div class="card-title">IP / Domain Intelligence</div>
+            <div class="flex-row">
+                <input type="text" id="ipTarget" placeholder="IP or domain (e.g. 8.8.8.8 or example.com)" onkeydown="if(event.key==='Enter')investigateFull(this.value)">
+                <button onclick="investigateFull(document.getElementById('ipTarget').value)">Investigate All</button>
+            </div>
+            <div class="text-sm text-muted mt-1">
+                One target drives every check: geolocation, ASN, reverse DNS, port check and threat score for IPs; DNS, WHOIS and subdomains for domains. It also goes into the auto-engine queue. Clicking any IP or domain elsewhere in the dashboard loads it here.
+            </div>
+            <div class="flex-row mt-1">
+                <button id="toolkitReportBtn" onclick="createToolkitReport()" disabled>📋 Create report from results</button>
+                <span id="toolkitReportInfo" class="text-sm text-muted">Run a lookup first. Each check you run is added to the report.</span>
+            </div>
+        </div>
+        <div class="card hidden" id="ipResultCard">
+            <div class="card-title">Intelligence Report</div>
+            <div id="ipResultContent"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">Additional Checks</div>
+            <div class="flex-row">
+                <input type="text" id="threatIP" placeholder="IP for threat check">
+                <button onclick="ipThreat()">Threat Score</button>
+                <button onclick="ipShodan()">Shodan Lookup</button>
+                <button onclick="ipPortCheck()">Port Check</button>
+            </div>
+            <div class="text-sm text-muted mt-1">
+                Requires ABUSEIPDB_KEY and SHODAN_KEY environment variables.
+            </div>
+            <div id="portResult" class="mt-2"></div>
+            <div id="threatResult" class="mt-2"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">Enrichment Sources</div>
+            <div class="flex-row">
+                <button onclick="enrichCurrent()">Enrich Target</button>
+            </div>
+            <div class="text-sm text-muted mt-1">
+                IPs: GreyNoise, VirusTotal, IPinfo, RIPEstat. Domains: VirusTotal and urlscan.io (existing public scans only). Each needs its own key in .env, except RIPEstat. A missing key shows as NO KEY.
+            </div>
+            <div id="enrichResult" class="mt-2"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">Image Geolocation</div>
+            <div class="text-sm text-muted mb-2">Upload a photo of a place or structure. Reads the image's embedded GPS &amp; capture time (metadata only) and resolves location, local time, and weather. Photos without embedded GPS can't be located.</div>
+            <div class="flex-row">
+                <input type="file" id="geoImage" accept="image/*">
+                <button onclick="osintImageGeo()">Identify</button>
+            </div>
+            <div class="flex-row mt-1">
+                <span class="text-sm text-muted">Distance from (optional):</span>
+                <input type="text" id="geoRefLat" placeholder="ref lat" style="width:110px">
+                <input type="text" id="geoRefLon" placeholder="ref lon" style="width:110px">
+            </div>
+            <div id="geoResult" class="mt-2"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">Subdomain Enumeration</div>
+            <div class="flex-row">
+                <input type="text" id="subDomain" placeholder="domain.com">
+                <button onclick="osintSubs()">Enumerate Subdomains</button>
+            </div>
+            <div class="text-sm text-muted mt-1">Uses crt.sh certificate transparency logs. No API key needed.</div>
+            <div id="subResult" class="mt-2"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">DNS Records</div>
+            <div class="flex-row">
+                <input type="text" id="dnsDomain" placeholder="domain.com">
+                <button onclick="osintDNS()">Query DNS</button>
+            </div>
+            <div id="dnsResult" class="mt-2"></div>
+        </div>
+        <div class="card">
+            <div class="card-title">WHOIS / RDAP</div>
+            <div class="flex-row">
+                <input type="text" id="whoisDomain" placeholder="domain.com">
+                <button onclick="osintWhois()">WHOIS Lookup</button>
+            </div>
+            <div id="whoisResult" class="mt-2"></div>
+        </div>
+
+        <!-- Auto-OSINT Engine Status -->
+        <div class="card">
+            <div class="card-title">Automated OSINT Engine</div>
+            <div class="flex-row mb-2">
+                <span id="osintEngineStatus" class="text-sm text-muted">Initializing...</span>
+                <span id="osintQueueSize" class="text-sm text-muted ml-2"></span>
+            </div>
+            <div class="flex-row">
+                <button onclick="toggleOsintEngine()" id="osintToggleBtn">Pause Engine</button>
+                <button onclick="clearOsintResults()" class="danger">Clear Results</button>
+                <input type="text" id="manualOsintTarget" placeholder="Manually investigate IP or domain...">
+                <button onclick="manualEnqueue()">Investigate</button>
+            </div>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="card">
+            <div class="card-title">Investigation Statistics</div>
+            <div class="status-grid">
+                <div class="status-item">
+                    <div class="status-label">Total Processed</div>
+                    <div class="status-value" id="osintTotalProcessed">0</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">IPs Investigated</div>
+                    <div class="status-value" id="osintIpsDone">0</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Domains Investigated</div>
+                    <div class="status-value" id="osintDomainsDone">0</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Threats Found</div>
+                    <div class="status-value" id="osintThreatsFound">0</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Errors</div>
+                    <div class="status-value" id="osintErrors">0</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Currently Processing</div>
+                    <div class="status-value" id="osintCurrent">Idle</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Investigation Analytics -->
+        <div class="card">
+            <div class="card-title">Investigation Analytics <span class="text-sm text-muted" id="osintAnalyticsCount"></span></div>
+            <div class="osint-analytics-grid">
+                <div>
+                    <div class="text-sm text-muted mb-1">Classification (click to filter)</div>
+                    <div id="osintClassBars"><span class="text-muted text-sm">No data yet</span></div>
+                </div>
+                <div>
+                    <div class="text-sm text-muted mb-1">Top Countries</div>
+                    <div id="osintTopCountries"><span class="text-muted text-sm">No data yet</span></div>
+                </div>
+                <div>
+                    <div class="text-sm text-muted mb-1">Top ISPs</div>
+                    <div id="osintTopISPs"><span class="text-muted text-sm">No data yet</span></div>
+                </div>
+                <div>
+                    <div class="text-sm text-muted mb-1">Top ASNs</div>
+                    <div id="osintTopASNs"><span class="text-muted text-sm">No data yet</span></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Bar -->
+        <div class="card">
+            <div class="flex-row mb-2" style="justify-content:space-between;">
+                <div class="card-title" style="margin:0;">Investigation Results</div>
+                <div class="flex-row">
+                    <button onclick="setOsintView('feed')" id="osintViewFeed" class="active-btn text-sm">Feed</button>
+                    <button onclick="setOsintView('table')" id="osintViewTable" class="text-sm">Table</button>
+                </div>
+            </div>
+            <div class="flex-row mb-2">
+                <span class="text-sm text-muted">Filter:</span>
+                <button onclick="filterOsint('all')" id="osintFilterAll" class="active-btn">All</button>
+                <button onclick="filterOsint('malicious')" id="osintFilterMalicious" class="danger">Malicious</button>
+                <button onclick="filterOsint('suspicious')" id="osintFilterSuspicious">Suspicious</button>
+                <button onclick="filterOsint('clean')" id="osintFilterClean">Clean</button>
+                <button onclick="filterOsint('identified')" id="osintFilterIdentified">Identified</button>
+                <button onclick="filterOsint('located')" id="osintFilterLocated">Located</button>
+                <button onclick="filterOsint('unknown')" id="osintFilterUnknown">Unknown</button>
+            </div>
+            <div id="osintResultsFeed" class="mt-2">
+                <div class="text-muted text-sm">Waiting for investigations...</div>
+            </div>
+            <div id="osintResultsTable" class="mt-2 hidden"></div>
+        </div>
+
+        <!-- Queue -->
+        <div class="card">
+            <div class="card-title">Pending Queue</div>
+            <div id="osintQueueList" class="mt-1">
+                <span class="text-muted text-sm">Queue empty</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== CAMERA FEEDS ==================== -->
+    <div class="tab-content" id="tab-camera">
+        <div class="card">
+            <div class="card-title">Camera Stream Viewer</div>
+            <div class="flex-row">
+                <input type="text" id="camIP" placeholder="Camera IP">
+                <input type="text" id="camPort" placeholder="Port" style="width:80px" value="554">
+                <button onclick="startFeed()">Connect</button>
+            </div>
+            <div class="text-sm text-muted mt-1">
+                Requires opencv-python-headless. Tries 15+ RTSP/HTTP stream URL patterns.
+            </div>
+        </div>
+        <div class="camera-grid" id="cameraGrid"></div>
+        <div id="cameraStatus" class="mt-2 text-muted text-sm"></div>
+    </div>
+
+    <!-- ==================== WIFI TRAFFIC MONITOR ==================== -->
+    <div class="tab-content" id="tab-traffic">
+        <div class="card">
+            <div class="card-title">Live Traffic Monitor</div>
+            <div class="flex-row mb-2">
+                <span id="trafficStatus" class="text-sm text-muted">Initializing...</span>
+                <span id="trafficInterval" class="text-sm text-muted ml-2"></span>
+            </div>
+            <div class="flex-row">
+                <button onclick="toggleTrafficMonitor()" id="trafficToggleBtn">Pause Monitor</button>
+                <label class="text-sm text-muted">Interval (sec):</label>
+                <input type="number" id="trafficIntervalInput" value="60" min="10" max="600" style="width:80px">
+                <button onclick="setTrafficInterval()">Set</button>
+                <button onclick="refreshTraffic()" id="trafficRefreshBtn">Refresh Now</button>
+            </div>
+        </div>
+
+        <!-- Throughput Cards -->
+        <div class="card">
+            <div class="card-title">Throughput (Last Interval)</div>
+            <div class="status-grid">
+                <div class="status-item">
+                    <div class="status-label">Upload</div>
+                    <div class="status-value" id="trafficSent">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Download</div>
+                    <div class="status-value" id="trafficRecv">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Packets Sent</div>
+                    <div class="status-value" id="trafficPktsSent">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Packets Received</div>
+                    <div class="status-value" id="trafficPktsRecv">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Active Connections</div>
+                    <div class="status-value" id="trafficConnCount">--</div>
+                </div>
+                <div class="status-item">
+                    <div class="status-label">Last Snapshot</div>
+                    <div class="status-value" id="trafficTimestamp">--</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Traffic History Sparkline -->
+        <div class="card">
+            <div class="card-title">Traffic History (Recent Samples)</div>
+            <div id="trafficChart" style="display:flex;align-items:flex-end;height:120px;gap:2px;border-bottom:1px solid #333;padding-bottom:4px;overflow:hidden;">
+                <span class="text-muted text-sm">Waiting for data...</span>
+            </div>
+            <div class="flex-row mt-1">
+                <div class="text-sm"><span style="color:#6d4aff">■</span> Upload</div>
+                <div class="text-sm ml-2"><span style="color:#0f0">■</span> Download</div>
+            </div>
+        </div>
+
+        <!-- Protocol Distribution -->
+        <div class="card">
+            <div class="card-title">Protocol Distribution</div>
+            <div id="protocolChart">
+                <span class="text-muted text-sm">Waiting for data...</span>
+            </div>
+        </div>
+
+        <!-- Top Talkers -->
+        <div class="card">
+            <div class="card-title">Top Talkers (Most Connections)</div>
+            <table id="talkersTable" class="mt-1">
+                <thead><tr><th>Remote IP</th><th>MAC Address</th><th>Device Name</th><th>Connections</th><th>Actions</th></tr></thead>
+                <tbody id="talkersBody">
+                    <tr><td colspan="5" class="text-muted">No data yet</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Connection States -->
+        <div class="card">
+            <div class="card-title">Connection States</div>
+            <div id="connStates" class="flex-row">
+                <span class="text-muted text-sm">No data yet</span>
+            </div>
+        </div>
+
+        <!-- Active Connections Table -->
+        <div class="card">
+            <div class="card-title">Active Connections <span class="text-muted text-sm" id="connCountLabel"></span></div>
+            <div class="flex-row mb-2">
+                <input type="text" id="connFilter" placeholder="Filter by IP or port..." oninput="filterConnections()">
+                <button onclick="fetchConnections()">Refresh</button>
+            </div>
+            <table id="connectionsTable" class="mt-1">
+                <thead>
+                    <tr><th>Process</th><th>Local Addr</th><th>Remote Addr</th><th>MAC Address</th><th>Device Name</th><th>Status</th><th>PID</th></tr>
+                </thead>
+                <tbody id="connectionsBody">
+                    <tr><td colspan="7" class="text-muted">No data yet</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Endpoint Ledger (running record of remote hosts/ports this machine contacted) -->
+        <div class="card">
+            <div class="card-title">Endpoint Ledger <span class="text-muted text-sm" id="endpointCountLabel"></span></div>
+            <div class="text-sm text-muted mb-2">Every remote host &amp; port this machine has connected to or been contacted from since the monitor started (metadata only).</div>
+            <div class="flex-row mb-2">
+                <input type="text" id="endpointFilter" placeholder="Filter by IP, port, protocol, process..." oninput="filterEndpoints()">
+                <select id="endpointSort" onchange="fetchEndpoints()">
+                    <option value="last_seen">Most recent</option>
+                    <option value="count">Most seen</option>
+                    <option value="first_seen">First seen</option>
+                </select>
+                <button onclick="fetchEndpoints()">Refresh</button>
+            </div>
+            <table id="endpointTable" class="mt-1">
+                <thead>
+                    <tr><th>Remote IP</th><th>Port</th><th>Protocol</th><th>Process</th><th>Device</th><th>Hits</th><th>First Seen</th><th>Last Seen</th></tr>
+                </thead>
+                <tbody id="endpointBody">
+                    <tr><td colspan="8" class="text-muted">No data yet</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- WiFi Networks -->
+        <div class="card">
+            <div class="card-title">Nearby WiFi Networks</div>
+            <div class="flex-row mb-2">
+                <button onclick="toggleWifiScan()" id="wifiToggleBtn">Turn On Wi-Fi Scan</button>
+                <span id="wifiStatus" class="text-sm text-muted">Off. Press the button to look for nearby networks.</span>
+            </div>
+            <table id="wifiTable" class="mt-1">
+                <thead>
+                    <tr><th>SSID</th><th>BSSID</th><th>Signal</th><th>Channel</th><th>Security</th></tr>
+                </thead>
+                <tbody id="wifiBody">
+                    <tr><td colspan="5" class="text-muted">Scan is off</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- ==================== MAC LOOKUP ==================== -->
+    <div class="tab-content" id="tab-mac">
+        <div class="card">
+            <div class="card-title">MAC Address Lookup</div>
+            <div class="text-sm text-muted mb-2">Enter a MAC (e.g. 00:1a:2b:3c:4d:5e). The first 3 bytes identify the manufacturer. Randomized addresses (common on phones and laptops) don't name a manufacturer.</div>
+            <div class="flex-row">
+                <input type="text" id="macInput" placeholder="MAC address" onkeydown="if(event.key==='Enter')macLookup()">
+                <button onclick="macLookup()">Look Up</button>
+            </div>
+            <div id="macResult" class="mt-2"></div>
+        </div>
+    </div>
+
+    <!-- ==================== INVESTIGATIONS (cases + audit reports) ==================== -->
+    <div class="tab-content" id="tab-investigations">
+        <div class="card">
+            <div class="card-title">Create New Case</div>
+            <div class="flex-row">
+                <input type="text" id="caseTitle" placeholder="Case title">
+                <button onclick="createCase()">Create</button>
+            </div>
+            <textarea id="caseSummary" placeholder="Case summary..." class="mt-1"></textarea>
+        </div>
+        <div class="card">
+            <div class="card-title">Open Cases</div>
+            <table id="caseTable">
+                <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead>
+                <tbody id="caseBody"></tbody>
+            </table>
+        </div>
+        <div class="card hidden" id="caseDetailCard">
+            <div class="card-title">Case: <span id="caseDetailTitle"></span> <span id="caseReportSlot"></span></div>
+            <div class="flex-row mb-2">
+                <select id="entryType">
+                    <option value="note">Note</option>
+                    <option value="evidence">Evidence</option>
+                    <option value="finding">Finding</option>
+                    <option value="action">Action Taken</option>
+                </select>
+                <input type="text" id="entryContent" placeholder="Entry content...">
+                <button onclick="addEntry()">Add Entry</button>
+            </div>
+            <div id="caseEntries"></div>
+        </div>
+
+    <!-- Audits and incident reports, inside the Investigations tab -->
+    <div id="incidentsSection">
+        <div class="card">
+            <div class="card-title">Audits</div>
+            <div class="flex-row">
+                <input type="text" id="auditName" placeholder="Audit name (e.g. Perimeter Review 01)">
+                <input type="text" id="auditScope" placeholder="Authorization or scope reference">
+                <button onclick="createAudit()">Create audit</button>
+            </div>
+            <div class="al-scroll">
+                <table>
+                    <thead><tr><th>Audit</th><th>Scope / authorization</th><th>Reports</th><th>Created</th><th></th></tr></thead>
+                    <tbody id="auditBody"></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-title">New Incident Report</div>
+            <div class="flex-row">
+                <select id="incDraftSource" title="Source tab">
+                    <option value="lan">LAN device (IP)</option>
+                    <option value="osint">Intelligence target</option>
+                    <option value="activity">Activity entry (id)</option>
+                    <option value="case">Case (id)</option>
+                    <option value="traffic">Traffic endpoint (IP)</option>
+                    <option value="mac">MAC address</option>
+                </select>
+                <input type="text" id="incDraftRef" placeholder="IP, target, MAC, activity id or case id" style="width:340px;">
+                <button onclick="draftIncident(document.getElementById('incDraftSource').value, document.getElementById('incDraftRef').value.trim())">Draft from reference</button>
+            </div>
+            <div class="flex-row mt-1">
+                <select id="incAudit"></select>
+                <select id="incSeverity">
+                    <option value="info">Info</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="critical">Critical</option>
+                </select>
+                <input type="text" id="incIp" placeholder="Target IP (optional)">
+            </div>
+            <input type="text" id="incTitle" placeholder="Title" class="mt-1" style="width:100%;">
+            <textarea id="incDesc" placeholder="Findings, evidence, next steps..." class="mt-1"></textarea>
+            <div class="flex-row mt-1">
+                <button onclick="createIncident()">Create report</button>
+                <span id="incResult" class="text-muted"></span>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-title">Search Incident Reports</div>
+            <div class="flex-row">
+                <input type="text" id="incSearch" placeholder="Search audit name, IN#: number, title, IP or notes" oninput="searchIncidents()" style="width:420px;">
+                <select id="incAuditFilter" onchange="searchIncidents()"><option value="">All audits</option></select>
+            </div>
+            <div class="al-scroll">
+                <table>
+                    <thead><tr><th>Incident</th><th>Audit</th><th>Title</th><th>Severity</th><th>Target IP</th><th>OSINT</th><th>Created</th><th></th></tr></thead>
+                    <tbody id="incBody"></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="card" id="incDetail" style="display:none;"></div>
+    </div>
+    </div>
+
+    <!-- ==================== ACTIVITY LOG ==================== -->
+    <div class="tab-content" id="tab-activity">
+        <div class="card">
+            <div class="card-title">Activity Log</div>
+            <div class="al-stats" id="alStats"></div>
+            <div class="al-chips" id="alChips"></div>
+            <div class="flex-row">
+                <select id="alSort" onchange="renderActivity()">
+                    <option value="alerts" selected>Alerts first</option>
+                    <option value="newest">Newest first</option>
+                </select>
+                <label style="font-size:0.78rem;color:#9ab;display:flex;align-items:center;gap:0.3rem;">
+                    <input type="checkbox" id="alHideTraffic" onchange="renderActivity()"> Hide traffic
+                </label>
+                <input type="text" id="alSearch" placeholder="Search target, action or result" oninput="renderActivity()">
+                <button onclick="loadActivity()">Refresh</button>
+                <button class="danger" onclick="clearActivity()">Clear Log</button>
+            </div>
+            <div class="al-scroll">
+                <table id="activityTable" class="al-table">
+                    <thead><tr><th>When</th><th>Type</th><th>What</th><th>Target</th><th>Result</th></tr></thead>
+                    <tbody id="activityBody"></tbody>
+                </table>
+            </div>
+            <div class="text-muted al-note" id="alNote"></div>
+        </div>
+    </div>
+
+</div>
+
+
+<!-- ==================== AMBIENT WATCHER (decorative, all tabs) ==================== -->
+<div class="watcher-scene" aria-hidden="true">
+    <div class="watcher-aura"></div>
+    <div class="watcher-eye">
+        <div class="watcher-eye-white">
+            <div class="watcher-eye-iris">
+                <div class="watcher-eye-pupil"></div>
+            </div>
+        </div>
+        <div class="watcher-beam"></div>
+    </div>
+    <div class="watcher-pyramid">
+        <div class="watcher-face watcher-face-1"></div>
+        <div class="watcher-face watcher-face-2"></div>
+        <div class="watcher-face watcher-face-3"></div>
+        <div class="watcher-face watcher-face-4"></div>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
