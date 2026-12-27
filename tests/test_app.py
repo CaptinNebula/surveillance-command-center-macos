@@ -104,3 +104,12 @@ def test_arp_scan_works_without_the_arp_scan_tool(monkeypatch):
     monkeypatch.setattr(netutils, "scan_port", lambda host, port, timeout: host == "192.0.2.1")
     monkeypatch.setattr(netutils, "read_arp_table", lambda subnet=None: {"192.0.2.2": "00:1A:2B:3C:4D:5E"})
     assert [(d["ip"], d["mac"]) for d in netutils.arp_scan()] == [("192.0.2.1", ""), ("192.0.2.2", "00:1A:2B:3C:4D:5E")]
+
+
+@pytest.mark.parametrize("path, monitor", [("/api/lan/toggle", "_live_lan_state"), ("/api/traffic/toggle", "_traffic_state")])
+def test_pressing_stop_twice_leaves_a_monitor_off(client, monkeypatch, path, monitor):
+    monkeypatch.setitem(getattr(state, monitor), "enabled", True)
+    for _ in range(2):
+        assert client.post(path, auth=LOGIN, headers=HEADER, json={"enabled": False}).json["enabled"] is False
+    assert client.post(path, auth=LOGIN, headers=HEADER, json={"enabled": "no"}).status_code == 400
+    assert client.post(path, auth=LOGIN, headers=HEADER).json["enabled"] is True

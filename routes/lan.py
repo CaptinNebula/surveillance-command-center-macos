@@ -31,7 +31,7 @@ from netutils import (
     ssdp_discover,
     zeroconf_status,
 )
-from state import _live_lan_lock, _live_lan_state
+from state import _live_lan_lock, _live_lan_state, requested_state
 
 bp = Blueprint("lan", __name__)
 
@@ -95,9 +95,11 @@ def api_lan_live():
 @bp.route("/api/lan/toggle", methods=["POST"])
 @requires_auth
 def api_lan_toggle():
-    with _live_lan_lock:
-        _live_lan_state["enabled"] = not _live_lan_state["enabled"]
-        enabled = _live_lan_state["enabled"]
+    try:
+        with _live_lan_lock:
+            enabled = _live_lan_state["enabled"] = requested_state(_live_lan_state["enabled"])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     state = "enabled" if enabled else "disabled"
     log_activity("Config", "lan_monitor", f"Toggled {state}", "")
     return jsonify({"ok": True, "enabled": enabled})

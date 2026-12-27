@@ -5,7 +5,7 @@ from flask import Blueprint, jsonify, request
 from activity import log_activity
 from auth import requires_auth
 from netutils import get_known_devices_map
-from state import _traffic_state, _traffic_wake, _wifi_state, _wifi_wake
+from state import _traffic_state, _traffic_wake, _wifi_state, _wifi_wake, requested_state
 
 bp = Blueprint("traffic", __name__)
 
@@ -147,7 +147,10 @@ def api_traffic_interval():
 @bp.route("/api/traffic/toggle", methods=["POST"])
 @requires_auth
 def api_traffic_toggle():
-    _traffic_state["enabled"] = not _traffic_state["enabled"]
+    try:
+        _traffic_state["enabled"] = requested_state(_traffic_state["enabled"])
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
     state = "enabled" if _traffic_state["enabled"] else "disabled"
     log_activity("Config", "traffic_monitor", f"Toggled {state}", "")
     return jsonify({"ok": True, "enabled": _traffic_state["enabled"]})

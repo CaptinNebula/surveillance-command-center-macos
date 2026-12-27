@@ -26,7 +26,7 @@ curl -u admin:changeme -H "X-Command-Center: 1" http://localhost:8000/api/status
 |---|---|
 | `GET /api/lan/scan` | Scan the network once |
 | `GET /api/lan/live` | Latest results from the live monitor |
-| `POST /api/lan/toggle` | Turn the live monitor on or off |
+| `POST /api/lan/toggle` | `{"enabled": true}` or `false`. Without a body it switches to the other state |
 | `POST /api/lan/interval` | Seconds between scans, at least 10: `{"interval": 30}` |
 | `POST /api/lan/mode` | `{"mode": "active"}`, or `"passive"` to send nothing |
 | `GET /api/lan/known` | Every device seen so far |
@@ -71,7 +71,7 @@ curl -u admin:changeme -H "X-Command-Center: 1" http://localhost:8000/api/status
 | `GET /api/traffic/endpoints` | Every remote address seen since the start |
 | `POST /api/traffic/refresh` | Take a snapshot now |
 | `POST /api/traffic/interval` | Seconds between snapshots, 10 to 600 |
-| `POST /api/traffic/toggle` | Pause or resume |
+| `POST /api/traffic/toggle` | `{"enabled": true}` or `false`. Without a body it switches to the other state |
 | `GET /api/traffic/wifi` | Nearby Wi-Fi networks and whether the scan is on |
 | `POST /api/traffic/wifi/toggle` | `{"enabled": true}` or `false` |
 

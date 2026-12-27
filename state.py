@@ -1,6 +1,8 @@
 import queue
 import threading
 
+from flask import request
+
 _active_feeds = {}
 
 
@@ -65,3 +67,16 @@ _osint_state = {
         "errors": 0,
     },
 }
+
+
+def requested_state(current):
+    """On or off, as asked for by a toggle request.
+
+    The dashboard says which one it wants, so pressing Stop on an out-of-date page can never turn a
+    monitor on. A request without a body flips the current state."""
+    data = request.get_json(silent=True)
+    if data is None:
+        return not current
+    if not isinstance(data, dict) or not isinstance(data.get("enabled"), bool):
+        raise ValueError("enabled must be true or false")
+    return data["enabled"]

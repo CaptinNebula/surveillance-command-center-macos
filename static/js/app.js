@@ -535,6 +535,7 @@ async function fetchLiveScan() {
 
         autoScanEnabled = data.enabled;
         const btn = document.getElementById('autoScanBtn');
+        btn.disabled = false;
         btn.textContent = autoScanEnabled ? 'Stop Monitoring' : 'Start Monitoring';
         btn.className = autoScanEnabled ? '' : 'active-btn';
 
@@ -693,13 +694,13 @@ function renderThreatBadge(classification, threatScore) {
 
 async function toggleAutoScan() {
     try {
-        const res = await fetch('/api/lan/toggle', {method: 'POST'});
-        const data = await res.json();
-        autoScanEnabled = data.enabled;
-        const btn = document.getElementById('autoScanBtn');
-        btn.textContent = autoScanEnabled ? 'Stop Monitoring' : 'Start Monitoring';
-        btn.className = autoScanEnabled ? '' : 'active-btn';
-        if (autoScanEnabled) fetchLiveScan();
+        const res = await fetch('/api/lan/toggle', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({enabled: !autoScanEnabled})
+        });
+        if (!res.ok) throw new Error((await res.json()).error);
+        await fetchLiveScan();
     } catch (e) {
         alert('Error: ' + e);
     }
@@ -1829,6 +1830,7 @@ async function toggleWifiScan() {
 function showTrafficState(enabled, interval) {
     trafficEnabled = enabled;
     const btn = document.getElementById('trafficToggleBtn');
+    btn.disabled = false;
     btn.textContent = enabled ? 'Pause Monitor' : 'Resume Monitor';
     btn.className = enabled ? '' : 'active-btn';
     document.getElementById('trafficInterval').textContent = `| Interval: ${interval}s${enabled ? '' : ' | Paused'}`;
@@ -2078,8 +2080,13 @@ function investigateIP(ip) {
 
 async function toggleTrafficMonitor() {
     try {
-        const res = await fetch('/api/traffic/toggle', {method: 'POST'});
+        const res = await fetch('/api/traffic/toggle', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({enabled: !trafficEnabled})
+        });
         const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
         showTrafficState(data.enabled, trafficShownInterval);
     } catch (e) {
         alert('Error: ' + e);
